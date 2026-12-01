@@ -21,11 +21,11 @@ STATUS_LABELS: dict[str, str] = {
     "rejected": "Ausgeschlossen",
 }
 
-STATUS_BADGE_COLORS: dict[str, tuple[str, str]] = {
-    "new": ("#E2E8F0", "#334155"),
-    "saved": ("#CCFBF1", "#0F766E"),
-    "applied": ("#DBEAFE", "#1D4ED8"),
-    "rejected": ("#FEE2E2", "#B91C1C"),
+STATUS_BADGE_COLORS: dict[str, tuple[str, str, str]] = {
+    "new": ("#1E293B", "#CBD5E1", "#334155"),
+    "saved": ("rgba(20, 184, 166, 0.16)", "#5EEAD4", "#0F766E"),
+    "applied": ("rgba(56, 189, 248, 0.16)", "#7DD3FC", "#0369A1"),
+    "rejected": ("rgba(239, 68, 68, 0.16)", "#FCA5A5", "#991B1B"),
 }
 
 
@@ -175,6 +175,11 @@ def compute_kpis(
         if last_updated is not None
         else "Noch kein Lauf"
     )
+    last_updated_short = (
+        last_updated.strftime("%d.%m. %H:%M")
+        if last_updated is not None
+        else "—"
+    )
 
     return {
         "total_jobs": total_jobs,
@@ -184,6 +189,7 @@ def compute_kpis(
         "applied_count": applied_count,
         "tracked_count": saved_count + applied_count,
         "last_updated": last_updated_label,
+        "last_updated_short": last_updated_short,
     }
 
 

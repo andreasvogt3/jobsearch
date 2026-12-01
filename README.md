@@ -30,8 +30,8 @@
   - **Phase 2 (`LLMScorer`)**: Optionale semantische Bewertung für qualifizierte Top-Kandidaten über lokales **Ollama** oder **Google Gemini** (`google-genai`) mit automatischem, absturzsicherem Fallback auf den Rule-Score.
 - **Interaktive Streamlit-Oberfläche (`app.py` & `src/ui/`)**:
   - **Cloud- & Demo-Bootstrap**: Automatisches initiales Scraping & Rule-Scoring (ohne LLM), wenn `data/jobs.db` beim Start leer oder noch nicht vorhanden ist.
-  - **Sidebar**: Live-Pipeline-Buttons (Scrapen & Bewerten, Rescore), Sofort-Filter (Score, Quelle, Status, Workation, Freitext) sowie ein Live-Profil-Editor inkl. `profile.yaml`-Upload und -Export.
-  - **Dashboard & Detail-Dossier**: KPI-Leiste, sortierbare Übersichtstabelle mit Score-Balken und Core-Skill-Tags, Detailansicht mit direktem Bewerbungslink, SQLite-Status-Umschalter (`new`, `saved`, `applied`, `rejected`), LLM-Stärken/Risiken, Markt- & Skill-Analyse-Charts sowie CSV-/JSON-Export.
+  - **Sidebar**: Schlanke Sofort-Filter (Freitext, Score-Slider, Status-Pills, Workation, eingeklappter Quellen-Filter) sowie zwei eingeklappte Expander für Pipeline-Aktionen und den Live-Profil-Editor inkl. `profile.yaml`-Upload/-Export.
+  - **Master-Detail-Cockpit**: Kompakte 4er-KPI-Leiste, Export-Popover (CSV/JSON), zweispaltiges Cockpit aus 4-spaltiger Job-Liste und direktem Detail-Dossier (Bewerbungslink, SQLite-Status-Umschalter, Score-Aufschlüsselung, Skill-Pills, LLM-Fazit & scrollbare Stellenbeschreibung) sowie Markt- & Skill-Analyse-Charts.
 - **Lokale Persistenz & automatische Migration**: SQLite-Datenbank (`data/jobs.db`) über SQLAlchemy 2.0 (`src/database.py`) mit URL-Deduplizierung und automatischer Spalten-Migration für bestehende Datenbanken.
 
 ---
@@ -77,7 +77,7 @@
 ```text
 jobsearch/
 ├── .streamlit/
-│   └── config.toml                    # Modernes Light/Teal-Theme & Server-Einstellungen
+│   └── config.toml                    # Dark-Slate-Theme & Server-Einstellungen
 ├── config/
 │   └── profile.yaml                   # Austauschbare Profil-, Scoring- & Quellen-Konfiguration
 ├── data/

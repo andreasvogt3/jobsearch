@@ -216,7 +216,7 @@ class UiFilterAndAnalyticsTests(unittest.TestCase):
 
 
 class StreamlitAppSmokeTest(unittest.TestCase):
-    def test_app_renders_and_handles_sidebar_filter_changes(self) -> None:
+    def test_app_renders_master_detail_cockpit_and_decluttered_sidebar(self) -> None:
         app_path = Path(__file__).resolve().parent.parent / "app.py"
         at = AppTest.from_file(str(app_path), default_timeout=20)
         at.run()
@@ -224,13 +224,46 @@ class StreamlitAppSmokeTest(unittest.TestCase):
         self.assertFalse(at.exception, f"Streamlit app raised exception: {at.exception}")
         self.assertTrue(len(at.title) >= 1)
         self.assertEqual(at.title[0].value, "Remote Job Radar")
-        self.assertGreaterEqual(len(at.metric), 5)
+
+        # Sleek 4-metric KPI row
+        self.assertEqual(len(at.metric), 4)
+        self.assertEqual(
+            [m.label for m in at.metric],
+            ["Treffer angezeigt", "Top-Matches ≥ 60", "Gemerkt / Beworben", "Stand"],
+        )
+
+        # Two main tabs: Cockpit & Analytics
         self.assertEqual(len(at.tabs), 2)
 
-        # Interact with sidebar min_score slider and free-text search
-        at.sidebar.slider[0].set_value(40).run()
+        # Master table has exact 4 compact columns and NO redundant selectbox below it
+        self.assertGreaterEqual(len(at.dataframe), 1)
+        master_df = at.dataframe[0].value
+        self.assertEqual(
+            list(master_df.columns),
+            ["Score", "Stelle & Firma", "Quelle", "Status"],
+        )
+        self.assertEqual(len(at.selectbox), 0)
+
+        # Decluttered sidebar: status pills default to 'all', source multiselect starts empty
+        status_pills = at.sidebar.pills(key="sidebar_status_pills")
+        self.assertEqual(status_pills.value, "all")
+        source_filter = at.sidebar.multiselect(key="sidebar_source_filter")
+        self.assertEqual(source_filter.value, [])
+
+        # Two collapsed expanders at bottom of sidebar (Pipeline & Profile Editor)
+        self.assertEqual(len(at.sidebar.expander), 2)
+        self.assertEqual(at.sidebar.expander[0].label, "⚙️ Pipeline (Scrape & Scoring)")
+        self.assertEqual(at.sidebar.expander[1].label, "👤 Suchprofil & Skills bearbeiten")
+        self.assertFalse(at.sidebar.expander[0].proto.expanded)
+        self.assertFalse(at.sidebar.expander[1].proto.expanded)
+
+        # Interact with sidebar min_score slider, status pills, and free-text search
+        at.sidebar.slider(key="sidebar_min_score").set_value(40).run()
         self.assertFalse(at.exception)
-        at.sidebar.text_input[0].set_value("nonexistent_query_xyz").run()
+        at.sidebar.pills(key="sidebar_status_pills").set_value("saved").run()
+        self.assertFalse(at.exception)
+        at.sidebar.pills(key="sidebar_status_pills").set_value("all").run()
+        at.sidebar.text_input(key="sidebar_search_query").set_value("nonexistent_query_xyz").run()
         self.assertFalse(at.exception)
         self.assertTrue(any("Keine Stellen" in info.value for info in at.info))
 
