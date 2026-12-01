@@ -1,38 +1,38 @@
 # jobsearch
 
-`jobsearch` ist ein modulares, tech-stack-neutrales Python-Projekt zum automatisierten Scrapen von Remote-Stellenanzeigen aus mehreren Quellen, zur zweiphasigen Bewertung anhand eines frei konfigurierbaren Bewerberprofils und zur anschließenden Darstellung in einer Streamlit-Oberfläche.
+`jobsearch` ist ein modulares, tech-stack-neutrales Python-Projekt zum automatisierten Scrapen von Remote-Stellenanzeigen aus mehreren Quellen, zur zweiphasigen Bewertung anhand eines frei konfigurierbaren Bewerberprofils und zur interaktiven Auswertung in einer Streamlit-Weboberfläche.
 
-Über eine austauschbare YAML-Konfiguration lässt sich die Jobsuche flexibel an beliebige Rollen, Schwerpunkte und Technologien anpassen (z. B. Backend, Frontend, Full Stack, Data oder DevOps).
+Über eine austauschbare YAML-Konfiguration (oder direkt über den Live-Editor in der Streamlit-Sidebar) lässt sich die Jobsuche flexibel an beliebige Rollen, Schwerpunkte und Technologien anpassen (z. B. Backend, Frontend, Full Stack, Data oder DevOps).
 
 ## Inhaltsverzeichnis
 
-- [Überblick & Status](#überblick--status)
+- [Überblick & Features](#überblick--features)
 - [Unterstützte Job-Quellen](#unterstützte-job-quellen)
 - [Zweiphasige Scoring-Engine](#zweiphasige-scoring-engine)
 - [Projektstruktur](#projektstruktur)
 - [Voraussetzungen & Installation](#voraussetzungen--installation)
 - [Konfiguration (Profil & Umgebungsvariablen)](#konfiguration-profil--umgebungsvariablen)
-- [Verwendung (CLI)](#verwendung-cli)
+- [Streamlit-Weboberfläche starten (lokal)](#streamlit-weboberfläche-starten-lokal)
+- [Deployment auf der Streamlit Community Cloud](#deployment-auf-der-streamlit-community-cloud)
+- [Verwendung per CLI](#verwendung-per-cli)
 - [Datenbank & Deduplizierung](#datenbank--deduplizierung)
 - [Erweiterbarkeit](#erweiterbarkeit)
 - [Tests ausführen](#tests-ausführen)
 
 ---
 
-## Überblick & Status
+## Überblick & Features
 
-### Bereits umgesetzt
 - **Einheitliches Datenmodell (`JobPosting` & `ScoredJob`)**: Quellenunabhängige Pydantic-Modelle (`src/models.py`) inkl. Standort, Remote-Flag, normalisierter Tags, Gehaltsspannen, Scoring-Ergebnissen und Bewerbungsstatus.
 - **Multi-Source-Scraper-Architektur**: Abstrakte Basisklasse `BaseScraper` (`src/scraper/base_scraper.py`) mit zentralem Error-Handling, Request-Timeouts, Custom User-Agent und HTML-Bereinigung via BeautifulSoup sowie 7 angebundenen Job-Quellen und fehlertolerantem `ScraperManager` (`src/scraper/manager.py`).
 - **Zweiphasige Scoring-Engine (`src/scoring/`)**:
   - **Phase 1 (`RuleScorer`)**: Deterministisches Pre-Scoring mit Word-Boundary-Regex-Matching (inkl. Sonderzeichen wie `C++`, `C#`, `Node.js`, `.NET`), Hard-Filtern und gewichteter Punkteberechnung (0–100).
   - **Phase 2 (`LLMScorer`)**: Optionale semantische Bewertung für qualifizierte Top-Kandidaten über lokales **Ollama** oder **Google Gemini** (`google-genai`) mit automatischem, absturzsicherem Fallback auf den Rule-Score.
-- **Austauschbares Bewerberprofil**: YAML-Konfiguration unter `config/profile.yaml` inkl. `enabled_sources` und `min_rule_score_for_llm` (`src/config_loader.py`).
-- **Lokale Persistenz & automatische Migration**: SQLite-Datenbank (`data/jobs.db`) über SQLAlchemy 2.0 (`src/database.py`) mit URL-Deduplizierung, automatischer Spalten-Migration für bestehende DBs und Workflow-Status (`new`, `saved`, `applied`, `rejected`).
-- **CLI-Pipeline & Unit-Tests**: `main.py` mit Pro-Quelle-Statistik, Scoring-Zusammenfassung und Top-10-Rangliste sowie automatisierten Tests unter `tests/`.
-
-### Geplante nächste Schritte
-- **Streamlit-Oberfläche (`src/ui/`)**: Interaktive Filter-, Such-, Status- und Detailansicht für bewertete Remote-Jobs.
+- **Interaktive Streamlit-Oberfläche (`app.py` & `src/ui/`)**:
+  - **Cloud- & Demo-Bootstrap**: Automatisches initiales Scraping & Rule-Scoring (ohne LLM), wenn `data/jobs.db` beim Start leer oder noch nicht vorhanden ist.
+  - **Sidebar**: Live-Pipeline-Buttons (Scrapen & Bewerten, Rescore), Sofort-Filter (Score, Quelle, Status, Workation, Freitext) sowie ein Live-Profil-Editor inkl. `profile.yaml`-Upload und -Export.
+  - **Dashboard & Detail-Dossier**: KPI-Leiste, sortierbare Übersichtstabelle mit Score-Balken und Core-Skill-Tags, Detailansicht mit direktem Bewerbungslink, SQLite-Status-Umschalter (`new`, `saved`, `applied`, `rejected`), LLM-Stärken/Risiken, Markt- & Skill-Analyse-Charts sowie CSV-/JSON-Export.
+- **Lokale Persistenz & automatische Migration**: SQLite-Datenbank (`data/jobs.db`) über SQLAlchemy 2.0 (`src/database.py`) mit URL-Deduplizierung und automatischer Spalten-Migration für bestehende Datenbanken.
 
 ---
 
@@ -76,13 +76,15 @@
 
 ```text
 jobsearch/
+├── .streamlit/
+│   └── config.toml                    # Modernes Light/Teal-Theme & Server-Einstellungen
 ├── config/
 │   └── profile.yaml                   # Austauschbare Profil-, Scoring- & Quellen-Konfiguration
 ├── data/
 │   └── .gitkeep                       # Speicherort für data/jobs.db (DB-Dateien git-ignored)
 ├── src/
 │   ├── __init__.py
-│   ├── config_loader.py               # Pydantic-Schema (CandidateProfile) & YAML-Loader
+│   ├── config_loader.py               # Pydantic-Schema (CandidateProfile) & YAML-Loader/-Saver
 │   ├── database.py                    # SQLAlchemy-ORM (JobRecord) & SQLite-Layer (JobDatabase)
 │   ├── models.py                      # Einheitliche Pydantic-Modelle (JobPosting, ScoredJob)
 │   ├── scraper/
@@ -95,19 +97,25 @@ jobsearch/
 │   │   ├── jobicy_scraper.py          # Jobicy-v2-Scraper
 │   │   ├── remoteok_scraper.py        # RemoteOK-Scraper
 │   │   ├── arbeitsagentur_scraper.py  # Bundesagentur-für-Arbeit-Scraper
-│   │   └── adzuna_scraper.py          # Adzuna-Scraper (optional über .env)
+│   │   └── adzuna_scraper.py          # Adzuna-Scraper (optional über .env / Secrets)
 │   ├── scoring/
 │   │   ├── __init__.py
 │   │   ├── rule_scorer.py             # Phase 1: Deterministisches Rule-Scoring
 │   │   ├── llm_scorer.py              # Phase 2: Optionales LLM-Scoring (Ollama / Gemini)
 │   │   └── pipeline.py                # ScoringPipeline (DB laden -> bewerten -> speichern)
 │   └── ui/
-│       └── __init__.py                # Modul für die Streamlit-Oberfläche (nächster Schritt)
+│       ├── __init__.py
+│       ├── state.py                   # Secrets-Bridge, Caching, Demo-Bootstrap & Aktionen
+│       ├── filters.py                 # Filterlogik, KPIs, Skill-/Plattform-Analytics & Export
+│       ├── sidebar.py                 # Pipeline-Steuerung, Filter & Live-Profil-Editor
+│       └── dashboard.py               # KPI-Leiste, Übersichtstabelle, Detail-Dossier & Charts
 ├── tests/
 │   ├── test_jobsearch.py              # Unit-Tests für Config, Scraper, DB & CLI
-│   └── test_scoring.py                # Unit-Tests für RuleScorer, LLMScorer, Pipeline & Migration
+│   ├── test_scoring.py                # Unit-Tests für RuleScorer, LLMScorer, Pipeline & Migration
+│   └── test_ui.py                     # Unit-Tests für UI-Filter, Analytics, Export & AppTest
 ├── .env.example                       # Vorlage für optionale API- & LLM-Zugangsdaten
 ├── .gitignore
+├── app.py                             # Streamlit-Weboberfläche (Einstiegspunkt)
 ├── main.py                            # CLI-Einstiegspunkt (Scrapen, Bewerten, Top-10-Ranking)
 ├── README.md
 └── requirements.txt
@@ -157,7 +165,7 @@ Enthaltene Kernpakete: `requests`, `beautifulsoup4`, `feedparser`, `python-doten
 
 ### Bewerberprofil (`config/profile.yaml`)
 
-Das Bewerberprofil liegt unter `config/profile.yaml` und kann jederzeit bearbeitet oder durch eine andere YAML-Datei für einen beliebigen Tech-Stack ersetzt werden:
+Das Bewerberprofil liegt unter `config/profile.yaml` und kann jederzeit in der Datei oder direkt über den Live-Editor in der Streamlit-Sidebar angepasst bzw. per Upload ausgetauscht werden:
 
 ```yaml
 target_roles:
@@ -226,7 +234,47 @@ Verfügbare Umgebungsvariablen:
 
 ---
 
-## Verwendung (CLI)
+## Streamlit-Weboberfläche starten (lokal)
+
+```bash
+streamlit run app.py
+```
+
+Beim ersten Start ohne bestehende `data/jobs.db` führt die App automatisch einen initialen Scrape- und Rule-Scoring-Lauf (ohne LLM) aus, sodass direkt echte Stellenanzeigen im Dashboard erscheinen.
+
+Über die Sidebar lassen sich anschließend jederzeit:
+- neue Jobs aus ausgewählten Quellen scrapen & (optional mit LLM) bewerten,
+- alle gespeicherten Jobs neu bewerten (`Rescore`),
+- Score-, Quellen-, Status-, Workation- und Freitext-Filter sofort ohne Datenbank-Verzögerung anwenden,
+- sowie das Bewerberprofil direkt bearbeiten, speichern oder als `profile.yaml` hoch- und herunterladen.
+
+---
+
+## Deployment auf der Streamlit Community Cloud
+
+Die App ist direkt für ein Ein-Klick-Deployment auf der [Streamlit Community Cloud](https://share.streamlit.io/) vorbereitet:
+
+1. Repository auf GitHub verbinden (`Branch: main`).
+2. Als **Main file path** `app.py` angeben.
+3. Optional unter **App settings → Secrets** Zugangsdaten hinterlegen (für Cloud-LLM-Scoring über Gemini und/oder Adzuna):
+
+```toml
+LLM_PROVIDER = "gemini"
+GEMINI_API_KEY = "dein-gemini-api-key"
+GEMINI_MODEL = "gemini-2.5-flash"
+
+# Optional für zusätzliche deutsche Stellen über Adzuna:
+ADZUNA_APP_ID = ""
+ADZUNA_APP_KEY = ""
+```
+
+Hinweise zum Cloud-Betrieb:
+- Ist `GEMINI_API_KEY` in den Streamlit Secrets gesetzt, aktiviert die App automatisch das Gemini-Backend, sobald in der Sidebar „LLM-Bewertung aktivieren (Phase 2)“ eingeschaltet wird.
+- Ohne Secrets funktioniert die App vollständig mit dem deterministischen `RuleScorer` und lädt beim ersten Start automatisch aktuelle Demo-Daten in die lokale Container-SQLite-Datenbank.
+
+---
+
+## Verwendung per CLI
 
 Komplettlauf (Scrapen → zweiphasiges Scoring → Top-10-Rangliste):
 
@@ -295,7 +343,7 @@ Alle Scraper liefern einheitliche `JobPosting`-Objekte (`src/models.py`), sodass
 
 ## Tests ausführen
 
-Die Unit-Tests nutzen das Python-Standardmodul `unittest` und decken Profil-Loader, alle 7 Scraper, Fehlerisolation im `ScraperManager`, `RuleScorer`, `LLMScorer` (Ollama & Gemini inkl. Fallback), `ScoringPipeline`, SQLite-Migration sowie die CLI-Pipeline ab:
+Die Test-Suite nutzt das Python-Standardmodul `unittest` inkl. Streamlit `AppTest` und deckt Profil-Loader, alle 7 Scraper, Fehlerisolation im `ScraperManager`, `RuleScorer`, `LLMScorer` (Ollama & Gemini inkl. Fallback), `ScoringPipeline`, SQLite-Migration, UI-Filter/Analytics/Export sowie das Rendering von `app.py` ab:
 
 ```bash
 python -m unittest discover -s tests -v

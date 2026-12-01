@@ -125,6 +125,21 @@ class CandidateProfile(BaseModel):
         return cleaned
 
 
+def parse_profile_yaml(raw_yaml: str | bytes) -> CandidateProfile:
+    """Parse and validate a candidate profile from raw YAML text or bytes."""
+    text_content = raw_yaml.decode("utf-8") if isinstance(raw_yaml, bytes) else raw_yaml
+    raw_data = yaml.safe_load(text_content)
+
+    if raw_data is None:
+        raw_data = {}
+    if not isinstance(raw_data, dict):
+        raise ValueError(
+            f"Profile configuration must be a YAML mapping, got {type(raw_data).__name__}"
+        )
+
+    return CandidateProfile.model_validate(raw_data)
+
+
 def load_profile(profile_path: str | Path = DEFAULT_PROFILE_PATH) -> CandidateProfile:
     """Load and validate a candidate profile from a YAML file.
 
@@ -143,14 +158,26 @@ def load_profile(profile_path: str | Path = DEFAULT_PROFILE_PATH) -> CandidatePr
     if not path.is_file():
         raise FileNotFoundError(f"Profile configuration not found: {path}")
 
-    with path.open("r", encoding="utf-8") as handle:
-        raw_data = yaml.safe_load(handle)
+    return parse_profile_yaml(path.read_text(encoding="utf-8"))
 
-    if raw_data is None:
-        raw_data = {}
-    if not isinstance(raw_data, dict):
-        raise ValueError(
-            f"Profile configuration must be a YAML mapping, got {type(raw_data).__name__}"
-        )
 
-    return CandidateProfile.model_validate(raw_data)
+def dump_profile_yaml(profile: CandidateProfile) -> str:
+    """Serialize a validated CandidateProfile into readable YAML."""
+    validated = CandidateProfile.model_validate(profile.model_dump())
+    return yaml.safe_dump(
+        validated.model_dump(),
+        sort_keys=False,
+        allow_unicode=True,
+        default_flow_style=False,
+    )
+
+
+def save_profile(
+    profile: CandidateProfile,
+    profile_path: str | Path = DEFAULT_PROFILE_PATH,
+) -> Path:
+    """Validate and persist a CandidateProfile to a YAML file."""
+    path = Path(profile_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(dump_profile_yaml(profile), encoding="utf-8")
+    return path

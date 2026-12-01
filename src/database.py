@@ -383,6 +383,33 @@ class JobDatabase:
             records = session.scalars(stmt).all()
             return [record.to_scored_job() for record in records]
 
+    def get_scored_jobs(self, *, include_disqualified: bool = True) -> list[ScoredJob]:
+        """Return all persisted jobs as ScoredJob objects ordered by score descending."""
+        stmt = select(JobRecord)
+        if not include_disqualified:
+            stmt = stmt.where(
+                (JobRecord.disqualified.is_(False)) | (JobRecord.disqualified.is_(None))
+            )
+        stmt = stmt.order_by(
+            JobRecord.final_score.desc().nullslast(),
+            JobRecord.rule_score.desc().nullslast(),
+            JobRecord.published_at.desc().nullslast(),
+            JobRecord.id.desc(),
+        )
+        with self._session_factory() as session:
+            records = session.scalars(stmt).all()
+            return [record.to_scored_job() for record in records]
+
+    def get_last_updated(self) -> datetime | None:
+        """Return the latest scrape or scoring timestamp stored in the database."""
+        stmt = select(func.max(JobRecord.created_at), func.max(JobRecord.scored_at))
+        with self._session_factory() as session:
+            row = session.execute(stmt).first()
+            if not row:
+                return None
+            timestamps = [ts for ts in (row[0], row[1]) if ts is not None]
+            return max(timestamps) if timestamps else None
+
     def count_jobs(self) -> int:
         """Return the total number of stored jobs."""
         stmt = select(func.count()).select_from(JobRecord)
