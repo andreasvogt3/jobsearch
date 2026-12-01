@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="assets/logo.svg" alt="jobsearch Logo" width="56" />
+</p>
+
 # jobsearch
 
 `jobsearch` ist ein modulares, tech-stack-neutrales Python-Projekt zum automatisierten Scrapen von Remote-Stellenanzeigen aus mehreren Quellen, zur zweiphasigen Bewertung anhand eines frei konfigurierbaren Bewerberprofils und zur interaktiven Auswertung in einer Streamlit-Weboberfläche.

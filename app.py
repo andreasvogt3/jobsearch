@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 import streamlit as st
 
@@ -20,6 +21,8 @@ from src.ui.state import (
     sync_secrets_to_env,
 )
 
+LOGO_PNG_PATH = Path(__file__).resolve().parent / "assets" / "logo.png"
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(levelname)s [%(name)s] %(message)s",
@@ -30,7 +33,7 @@ def main() -> None:
     """Configure page, bootstrap DB if empty, and render sidebar + dashboard."""
     st.set_page_config(
         page_title="jobsearch — Remote Job Radar",
-        page_icon="🧭",
+        page_icon=str(LOGO_PNG_PATH) if LOGO_PNG_PATH.is_file() else "🧭",
         layout="wide",
         initial_sidebar_state="expanded",
     )

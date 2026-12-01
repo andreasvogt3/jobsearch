@@ -343,8 +343,16 @@ def render_sidebar(
     profile_path: Path = DEFAULT_PROFILE_PATH,
 ) -> JobFilterCriteria:
     """Render the decluttered sidebar and return active JobFilterCriteria."""
+    logo_path = Path(__file__).resolve().parent.parent.parent / "assets" / "logo.png"
     with st.sidebar:
-        st.markdown("### jobsearch")
+        if logo_path.is_file():
+            brand_icon, brand_title = st.columns([0.24, 0.76], vertical_alignment="center")
+            with brand_icon:
+                st.image(str(logo_path), width=34)
+            with brand_title:
+                st.markdown("### jobsearch")
+        else:
+            st.markdown("### jobsearch")
         criteria = _render_filters(available_sources=available_sources)
 
         st.divider()
