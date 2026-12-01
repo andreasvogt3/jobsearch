@@ -1,8 +1,8 @@
-"""SQLite persistence layer using SQLAlchemy with URL-based deduplication."""
+"""SQLite persistence layer using SQLAlchemy with URL deduplication and scoring support."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -24,7 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
-from src.models import JobPosting
+from src.models import JobPosting, ScoredJob, VALID_JOB_STATUSES
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "jobs.db"
@@ -35,6 +35,18 @@ _LEGACY_MIGRATION_COLUMNS: dict[str, str] = {
     "salary_min": "FLOAT",
     "salary_max": "FLOAT",
     "salary_currency": "VARCHAR(16)",
+    "rule_score": "FLOAT",
+    "llm_score": "FLOAT",
+    "final_score": "FLOAT",
+    "matched_skills": "JSON",
+    "llm_summary": "TEXT",
+    "llm_pros": "JSON",
+    "llm_cons": "JSON",
+    "workation_friendly": "BOOLEAN",
+    "disqualified": "BOOLEAN DEFAULT 0",
+    "disqualification_reason": "TEXT",
+    "scored_at": "DATETIME",
+    "status": "VARCHAR(32) NOT NULL DEFAULT 'new'",
 }
 
 
@@ -57,7 +69,7 @@ class Base(DeclarativeBase):
 
 
 class JobRecord(Base):
-    """ORM representation of a persisted multi-source job posting."""
+    """ORM representation of a persisted multi-source job posting with scores."""
 
     __tablename__ = "jobs"
 
@@ -81,6 +93,22 @@ class JobRecord(Base):
         default=_utc_now_naive,
     )
 
+    # Phase 1 & Phase 2 scoring fields
+    rule_score: Mapped[float | None] = mapped_column(Float, nullable=True, index=True)
+    llm_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    final_score: Mapped[float | None] = mapped_column(Float, nullable=True, index=True)
+    matched_skills: Mapped[dict[str, list[str]] | None] = mapped_column(JSON, nullable=True)
+    llm_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    llm_pros: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    llm_cons: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    workation_friendly: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    disqualified: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    disqualification_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scored_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+
+    # Workflow status: new | saved | applied | rejected
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="new", index=True)
+
     def to_job_posting(self) -> JobPosting:
         """Convert this ORM row back into a Pydantic JobPosting."""
         return JobPosting(
@@ -99,12 +127,43 @@ class JobRecord(Base):
             published_at=self.published_at,
         )
 
+    def to_scored_job(self) -> ScoredJob:
+        """Convert this ORM row into a ScoredJob including scoring outputs and status."""
+        return ScoredJob(
+            id=self.id,
+            source=self.source,
+            external_id=self.external_id,
+            title=self.title,
+            company=self.company,
+            location=self.location,
+            is_remote=bool(self.is_remote),
+            url=self.url,
+            description=self.description,
+            tags=list(self.tags or []),
+            salary_min=self.salary_min,
+            salary_max=self.salary_max,
+            salary_currency=self.salary_currency,
+            published_at=self.published_at,
+            rule_score=self.rule_score,
+            llm_score=self.llm_score,
+            final_score=self.final_score,
+            matched_skills=dict(self.matched_skills or {}),
+            llm_summary=self.llm_summary,
+            llm_pros=list(self.llm_pros or []),
+            llm_cons=list(self.llm_cons or []),
+            workation_friendly=self.workation_friendly,
+            disqualified=bool(self.disqualified),
+            disqualification_reason=self.disqualification_reason,
+            scored_at=self.scored_at,
+            status=self.status or "new",
+        )
+
     # Backwards-compatible alias
     to_job_listing = to_job_posting
 
 
 class JobDatabase:
-    """Manages SQLite storage and URL-deduplicated persistence of scraped jobs."""
+    """Manages SQLite storage, schema migration, scoring updates, and ranked queries."""
 
     def __init__(self, db_path: str | Path = DEFAULT_DB_PATH) -> None:
         if str(db_path) == ":memory:":
@@ -125,7 +184,7 @@ class JobDatabase:
         self._migrate_legacy_columns()
 
     def _migrate_legacy_columns(self) -> None:
-        """Ensure older SQLite databases receive newly added JobPosting columns."""
+        """Ensure older SQLite databases receive newly added columns automatically."""
         inspector = inspect(self.engine)
         if not inspector.has_table(JobRecord.__tablename__):
             return
@@ -144,18 +203,14 @@ class JobDatabase:
         with self.engine.begin() as conn:
             for col_name, col_ddl in missing:
                 conn.execute(
-                    text(f"ALTER TABLE {JobRecord.__tablename__} ADD COLUMN {col_name} {col_ddl}")
+                    text(
+                        f"ALTER TABLE {JobRecord.__tablename__} "
+                        f"ADD COLUMN {col_name} {col_ddl}"
+                    )
                 )
 
     def save_jobs(self, jobs: Iterable[JobPosting]) -> int:
-        """Persist job postings while skipping duplicates based on job URL.
-
-        Args:
-            jobs: Iterable of validated ``JobPosting`` objects.
-
-        Returns:
-            Number of newly inserted jobs.
-        """
+        """Persist job postings while skipping duplicates based on job URL."""
         rows_by_url: dict[str, dict[str, Any]] = {}
         now = _utc_now_naive()
 
@@ -178,6 +233,7 @@ class JobDatabase:
                 "salary_currency": job.salary_currency,
                 "published_at": _normalize_datetime(job.published_at),
                 "created_at": now,
+                "status": "new",
             }
 
         if not rows_by_url:
@@ -206,6 +262,126 @@ class JobDatabase:
         with self._session_factory() as session:
             records = session.scalars(stmt).all()
             return [record.to_job_posting() for record in records]
+
+    def get_jobs_for_scoring(self, *, rescore: bool = False) -> list[tuple[int, JobPosting]]:
+        """Load (id, JobPosting) pairs that need scoring (or all rows if rescore=True)."""
+        stmt = select(JobRecord)
+        if not rescore:
+            stmt = stmt.where(JobRecord.scored_at.is_(None))
+        stmt = stmt.order_by(
+            JobRecord.published_at.desc().nullslast(),
+            JobRecord.id.desc(),
+        )
+        with self._session_factory() as session:
+            records = session.scalars(stmt).all()
+            return [(record.id, record.to_job_posting()) for record in records]
+
+    def update_job_scores(self, updates: Sequence[dict[str, Any]]) -> int:
+        """Persist a batch of scoring updates in a single SQLite transaction."""
+        if not updates:
+            return 0
+
+        updated_count = 0
+        with self._session_factory() as session:
+            for item in updates:
+                record = session.get(JobRecord, item["job_id"])
+                if record is None:
+                    continue
+                record.rule_score = item["rule_score"]
+                record.llm_score = item["llm_score"]
+                record.final_score = item["final_score"]
+                record.matched_skills = item["matched_skills"]
+                record.llm_summary = item["llm_summary"]
+                record.llm_pros = item["llm_pros"]
+                record.llm_cons = item["llm_cons"]
+                record.workation_friendly = item["workation_friendly"]
+                record.disqualified = bool(item["disqualified"])
+                record.disqualification_reason = item["disqualification_reason"]
+                record.scored_at = _normalize_datetime(item.get("scored_at")) or _utc_now_naive()
+                updated_count += 1
+            session.commit()
+        return updated_count
+
+    def update_job_score(
+        self,
+        job_id: int,
+        *,
+        rule_score: float,
+        final_score: float,
+        matched_skills: dict[str, list[str]],
+        disqualified: bool,
+        disqualification_reason: str | None = None,
+        llm_score: float | None = None,
+        llm_summary: str | None = None,
+        llm_pros: list[str] | None = None,
+        llm_cons: list[str] | None = None,
+        workation_friendly: bool | None = None,
+        scored_at: datetime | None = None,
+    ) -> bool:
+        """Persist scoring fields for a single job row."""
+        count = self.update_job_scores(
+            [
+                {
+                    "job_id": job_id,
+                    "rule_score": rule_score,
+                    "llm_score": llm_score,
+                    "final_score": final_score,
+                    "matched_skills": matched_skills,
+                    "llm_summary": llm_summary,
+                    "llm_pros": llm_pros,
+                    "llm_cons": llm_cons,
+                    "workation_friendly": workation_friendly,
+                    "disqualified": disqualified,
+                    "disqualification_reason": disqualification_reason,
+                    "scored_at": scored_at,
+                }
+            ]
+        )
+        return count == 1
+
+    def update_job_status(self, job_id: int, status: str) -> bool:
+        """Update workflow status ('new', 'saved', 'applied', 'rejected') for a job."""
+        normalized = status.strip().lower()
+        if normalized not in VALID_JOB_STATUSES:
+            valid = ", ".join(VALID_JOB_STATUSES)
+            raise ValueError(f"Invalid job status '{status}'. Allowed: {valid}")
+
+        with self._session_factory() as session:
+            record = session.get(JobRecord, job_id)
+            if record is None:
+                return False
+            record.status = normalized
+            session.commit()
+            return True
+
+    def get_top_jobs(
+        self,
+        *,
+        limit: int = 10,
+        include_disqualified: bool = False,
+        min_score: float | None = None,
+    ) -> list[ScoredJob]:
+        """Return the highest-ranked scored jobs ordered by final_score descending."""
+        stmt = select(JobRecord).where(JobRecord.scored_at.is_not(None))
+        if not include_disqualified:
+            stmt = stmt.where(
+                (JobRecord.disqualified.is_(False)) | (JobRecord.disqualified.is_(None))
+            )
+        if min_score is not None:
+            stmt = stmt.where(JobRecord.final_score >= min_score)
+
+        stmt = (
+            stmt.order_by(
+                JobRecord.final_score.desc().nullslast(),
+                JobRecord.rule_score.desc().nullslast(),
+                JobRecord.published_at.desc().nullslast(),
+                JobRecord.id.desc(),
+            )
+            .limit(max(1, limit))
+        )
+        with self._session_factory() as session:
+            records = session.scalars(stmt).all()
+            return [record.to_scored_job() for record in records]
 
     def count_jobs(self) -> int:
         """Return the total number of stored jobs."""

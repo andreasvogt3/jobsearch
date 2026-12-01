@@ -36,6 +36,9 @@ exclude_keywords:
 # Nur Remote-Stellen berücksichtigen
 remote_only: true
 
+# Mindest-Rule-Score (0-100), ab dem qualifizierte Stellen zusätzlich per LLM bewertet werden
+min_rule_score_for_llm: 50.0
+
 # Aktivierte Job-Quellen (nicht benötigte Quellen einfach entfernen oder auskommentieren)
 enabled_sources:
   - "remotive"

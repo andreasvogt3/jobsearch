@@ -649,7 +649,7 @@ class CliMainTests(unittest.TestCase):
             with patch.object(ScraperManager, "run", return_value=mocked_results):
                 buf1 = io.StringIO()
                 with redirect_stdout(buf1):
-                    rc1 = cli_main.main(["--db", str(db_path)])
+                    rc1 = cli_main.main(["--db", str(db_path), "--no-llm"])
                 self.assertEqual(rc1, 0)
                 out1 = buf1.getvalue()
                 self.assertIn("remotive", out1)
@@ -659,7 +659,7 @@ class CliMainTests(unittest.TestCase):
 
                 buf2 = io.StringIO()
                 with redirect_stdout(buf2):
-                    rc2 = cli_main.main(["--db", str(db_path)])
+                    rc2 = cli_main.main(["--db", str(db_path), "--no-llm"])
                 self.assertEqual(rc2, 0)
                 self.assertIn("Gesamtbestand in Datenbank: 1", buf2.getvalue())
 

@@ -51,6 +51,12 @@ class CandidateProfile(BaseModel):
         default=True,
         description="Restrict search results to remote positions only",
     )
+    min_rule_score_for_llm: float = Field(
+        default=50.0,
+        ge=0.0,
+        le=100.0,
+        description="Minimum rule-based score required before running optional LLM scoring",
+    )
     enabled_sources: list[str] = Field(
         default_factory=lambda: list(SUPPORTED_SOURCES),
         description="Enabled job board scraper identifiers",

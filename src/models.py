@@ -190,5 +190,26 @@ class JobPosting(BaseModel):
         return self
 
 
+VALID_JOB_STATUSES: tuple[str, ...] = ("new", "saved", "applied", "rejected")
+
+
+class ScoredJob(JobPosting):
+    """Persisted JobPosting enriched with scoring outputs and workflow status."""
+
+    id: int = Field(..., description="Primary key in the local SQLite database")
+    rule_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    llm_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    final_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    matched_skills: dict[str, list[str]] = Field(default_factory=dict)
+    llm_summary: str | None = None
+    llm_pros: list[str] = Field(default_factory=list)
+    llm_cons: list[str] = Field(default_factory=list)
+    workation_friendly: bool | None = None
+    disqualified: bool = False
+    disqualification_reason: str | None = None
+    scored_at: datetime | None = None
+    status: str = Field(default="new")
+
+
 # Backwards-compatible alias for earlier imports
 JobListing = JobPosting
