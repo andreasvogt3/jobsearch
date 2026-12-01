@@ -296,6 +296,20 @@ class StreamlitAppSmokeTest(unittest.TestCase):
             self.assertFalse(mock_run.call_args.kwargs["use_llm"])
             db.close()
 
+    def test_sync_secrets_bridges_jooble_api_key(self) -> None:
+        import os
+        from unittest.mock import patch
+        from src.ui.state import sync_secrets_to_env
+
+        fake_env: dict[str, str] = {}
+        with (
+            patch.dict(os.environ, fake_env, clear=True),
+            patch("src.ui.state.load_dotenv"),
+            patch("src.ui.state.st.secrets", {"JOOBLE_API_KEY": "demo-jooble-secret"}),
+        ):
+            sync_secrets_to_env()
+            self.assertEqual(os.environ.get("JOOBLE_API_KEY"), "demo-jooble-secret")
+
 
 if __name__ == "__main__":
     unittest.main()

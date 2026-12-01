@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stdout
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import io
 from pathlib import Path
 import sqlite3
@@ -11,12 +11,14 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pandas as pd
 from pydantic import ValidationError
 import requests
 
 import main as cli_main
 from src.config_loader import (
     CandidateProfile,
+    DEFAULT_ENABLED_SOURCES,
     DEFAULT_PROFILE_PATH,
     SUPPORTED_SOURCES,
     load_profile,
@@ -38,7 +40,9 @@ from src.scraper.base_scraper import (
     clean_html,
     parse_salary_text,
 )
+from src.scraper.indeed_de_scraper import IndeedDEScraper
 from src.scraper.jobicy_scraper import JOBICY_API_URL, JobicyScraper
+from src.scraper.jooble_scraper import JOOBLE_API_BASE_URL, JoobleScraper
 from src.scraper.manager import ScraperManager, ScraperRunResult
 from src.scraper.remoteok_scraper import REMOTEOK_API_URL, RemoteOKScraper
 from src.scraper.remotive_scraper import REMOTIVE_API_URL, RemotiveScraper
@@ -68,7 +72,10 @@ class ConfigLoaderTests(unittest.TestCase):
         profile = load_profile(DEFAULT_PROFILE_PATH)
         self.assertIsInstance(profile, CandidateProfile)
         self.assertTrue(profile.remote_only)
-        self.assertEqual(profile.enabled_sources, list(SUPPORTED_SOURCES))
+        self.assertEqual(profile.enabled_sources, list(DEFAULT_ENABLED_SOURCES))
+        self.assertIn("jooble", profile.enabled_sources)
+        self.assertNotIn("indeed_de", profile.enabled_sources)
+        self.assertIn("indeed_de", SUPPORTED_SOURCES)
 
     def test_missing_profile_raises_file_not_found(self) -> None:
         with self.assertRaises(FileNotFoundError):
@@ -371,63 +378,25 @@ class ScraperImplementationTests(unittest.TestCase):
         self.assertIsNone(jobs[1].salary_currency)
         self.assertEqual(jobs[1].location, "Worldwide")
 
-    def test_arbeitsagentur_scraper_v4_success_and_v6_fallback(self) -> None:
+    def test_arbeitsagentur_scraper_v6_filters_and_jobdetails_enrichment(self) -> None:
         profile = CandidateProfile(
             target_roles=["Backend Developer"],
             must_have_skills=["Softwareentwicklung"],
             remote_only=True,
         )
 
-        # Case 1: v4 returns 200 with stellenangebote
-        session_v4 = MagicMock()
-        session_v4.get.return_value = _mock_response(
-            json_data={
-                "stellenangebote": [
-                    {
-                        "refnr": "10001-123456-S",
-                        "titel": "Backend Entwickler (m/w/d) Remote",
-                        "arbeitgeber": "Beispiel GmbH",
-                        "beruf": "Softwareentwickler/in",
-                        "arbeitsort": {"ort": "Berlin", "region": "Berlin", "land": "Deutschland"},
-                        "aktuelleVeroeffentlichungsdatum": "2026-11-28",
-                    }
-                ]
-            }
-        )
-        scraper_v4 = ArbeitsagenturScraper(
-            profile=profile,
-            max_terms=1,
-            fetch_details=False,
-            session=session_v4,
-        )
-        jobs_v4 = scraper_v4.fetch_jobs()
-
-        call_args, call_kwargs = session_v4.get.call_args
-        self.assertEqual(call_args[0], ARBEITSAGENTUR_API_URL)
-        self.assertEqual(call_kwargs["headers"]["X-API-Key"], ARBEITSAGENTUR_API_KEY)
-        self.assertEqual(call_kwargs["params"]["arbeitszeit"], "ho")
-        self.assertEqual(len(jobs_v4), 1)
-        self.assertTrue(jobs_v4[0].is_remote)
-        self.assertEqual(jobs_v4[0].external_id, "10001-123456-S")
-        self.assertEqual(
-            str(jobs_v4[0].url),
-            "https://www.arbeitsagentur.de/jobsuche/jobdetail/10001-123456-S",
-        )
-
-        # Case 2: v4 returns 403 -> automatic fallback to v6 ergebnisliste
+        # v6 search with berufsfeld=Informatik & veroeffentlichtseit=14 + detail endpoint enrichment
         session_v6 = MagicMock()
         session_v6.get.side_effect = [
-            _mock_response(status_code=403),
             _mock_response(
                 json_data={
                     "ergebnisliste": [
                         {
                             "referenznummer": "10001-999999-S",
-                            "stellenangebotsTitel": "Backend Developer - 100% Remote",
+                            "stellenangebotsTitel": "Backend Developer (m/w/d)",
                             "firma": "RemoteTech GmbH",
                             "hauptberuf": "Softwareentwickler/in",
-                            "homeofficemoeglich": True,
-                            "homeofficeprozent": 100,
+                            "homeofficemoeglich": False,
                             "gehaltsspanneVon": 65000,
                             "gehaltsspanneBis": 80000,
                             "datumErsteVeroeffentlichung": "2026-11-29",
@@ -438,20 +407,200 @@ class ScraperImplementationTests(unittest.TestCase):
                     ]
                 }
             ),
+            _mock_response(
+                json_data={
+                    "referenznummer": "10001-999999-S",
+                    "stellenangebotsTitel": "Backend Developer (m/w/d)",
+                    "stellenangebotsBeschreibung": "<p>Moderne Backend-Entwicklung mit Quarkus und PostgreSQL.</p>",
+                    "arbeitszeitHeimarbeitTelearbeit": True,
+                    "externeUrl": "https://careers.remotetech.de/jobs/999999",
+                }
+            ),
         ]
+
         scraper_v6 = ArbeitsagenturScraper(
             profile=profile,
             max_terms=1,
-            fetch_details=False,
+            fetch_details=True,
             session=session_v6,
         )
         jobs_v6 = scraper_v6.fetch_jobs()
-        self.assertEqual(session_v6.get.call_args_list[1][0][0], ARBEITSAGENTUR_API_URL_V6)
+
+        search_args, search_kwargs = session_v6.get.call_args_list[0]
+        self.assertEqual(search_args[0], ARBEITSAGENTUR_API_URL_V6)
+        self.assertEqual(search_kwargs["headers"]["X-API-Key"], ARBEITSAGENTUR_API_KEY)
+        self.assertEqual(search_kwargs["params"]["berufsfeld"], "Informatik")
+        self.assertEqual(search_kwargs["params"]["veroeffentlichtseit"], 14)
+
+        detail_args, _ = session_v6.get.call_args_list[1]
+        self.assertIn("/pc/v4/jobdetails/", detail_args[0])
+
         self.assertEqual(len(jobs_v6), 1)
+        self.assertIn("Quarkus und PostgreSQL", jobs_v6[0].description)
+        self.assertTrue(jobs_v6[0].is_remote)
+        self.assertEqual(str(jobs_v6[0].url), "https://careers.remotetech.de/jobs/999999")
         self.assertEqual(jobs_v6[0].salary_min, 65000.0)
         self.assertEqual(jobs_v6[0].salary_max, 80000.0)
         self.assertEqual(jobs_v6[0].salary_currency, "EUR")
-        self.assertTrue(jobs_v6[0].is_remote)
+
+        # Legacy v4 explicit URL falls back automatically to v6 on HTTP 403
+        session_fallback = MagicMock()
+        session_fallback.get.side_effect = [
+            _mock_response(status_code=403),
+            _mock_response(
+                json_data={
+                    "ergebnisliste": [
+                        {
+                            "referenznummer": "10001-123456-S",
+                            "stellenangebotsTitel": "Backend Entwickler - 100% Remote",
+                            "firma": "Beispiel GmbH",
+                            "hauptberuf": "Softwareentwickler/in",
+                            "homeofficemoeglich": True,
+                            "datumErsteVeroeffentlichung": "2026-11-28",
+                        }
+                    ]
+                }
+            ),
+        ]
+        scraper_fallback = ArbeitsagenturScraper(
+            profile=profile,
+            api_url=ARBEITSAGENTUR_API_URL,
+            max_terms=1,
+            fetch_details=False,
+            session=session_fallback,
+        )
+        jobs_fb = scraper_fallback.fetch_jobs()
+        self.assertEqual(session_fallback.get.call_args_list[1][0][0], ARBEITSAGENTUR_API_URL_V6)
+        self.assertEqual(len(jobs_fb), 1)
+        self.assertEqual(
+            str(jobs_fb[0].url),
+            "https://www.arbeitsagentur.de/jobsuche/jobdetail/10001-123456-S",
+        )
+
+    def test_jooble_scraper_skips_cleanly_when_key_missing(self) -> None:
+        session = MagicMock()
+        scraper = JoobleScraper(api_key="", load_env=False, session=session)
+        with self.assertLogs("jobsearch.scraper.jooble", level="INFO") as logs:
+            jobs = scraper.fetch_jobs()
+
+        self.assertEqual(jobs, [])
+        self.assertTrue(scraper.skipped)
+        self.assertIsNotNone(scraper.skip_reason)
+        session.post.assert_not_called()
+        self.assertTrue(any("übersprungen" in line for line in logs.output))
+
+    def test_jooble_scraper_posts_query_and_parses_results(self) -> None:
+        profile = CandidateProfile(
+            target_roles=["Backend Developer"],
+            must_have_skills=["Backend"],
+            remote_only=True,
+        )
+        session = MagicMock()
+        session.post.return_value = _mock_response(
+            json_data={
+                "totalCount": 1,
+                "jobs": [
+                    {
+                        "id": 987654,
+                        "title": "<b>Backend</b> Entwickler (m/w/d) - 100% Homeoffice",
+                        "location": "Deutschland",
+                        "snippet": "<p>Ortsunabhängiges Arbeiten mit modernen APIs.</p>",
+                        "salary": "65.000 - 80.000",
+                        "source": "stepstone.de",
+                        "type": "Vollzeit",
+                        "link": "https://de.jooble.org/desc/987654",
+                        "company": "DACH Tech GmbH",
+                        "updated": "2026-11-30T09:15:00+00:00",
+                    }
+                ],
+            }
+        )
+
+        scraper = JoobleScraper(
+            profile=profile,
+            api_key="secret-jooble-key",
+            load_env=False,
+            session=session,
+        )
+        jobs = scraper.fetch_jobs()
+
+        call_args, call_kwargs = session.post.call_args
+        self.assertEqual(call_args[0], f"{JOOBLE_API_BASE_URL}/secret-jooble-key")
+        self.assertEqual(call_kwargs["json"]["keywords"], "Backend Remote")
+        self.assertEqual(call_kwargs["json"]["location"], "Deutschland")
+
+        self.assertFalse(scraper.skipped)
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0].source, "jooble")
+        self.assertEqual(jobs[0].external_id, "987654")
+        self.assertEqual(jobs[0].title, "Backend Entwickler (m/w/d) - 100% Homeoffice")
+        self.assertTrue(jobs[0].is_remote)
+        self.assertEqual(jobs[0].salary_min, 65000.0)
+        self.assertEqual(jobs[0].salary_max, 80000.0)
+        self.assertEqual(jobs[0].salary_currency, "EUR")
+
+        # Verify API key is redacted in ScraperError messages
+        session_err = MagicMock()
+        session_err.post.return_value = _mock_response(status_code=403)
+        scraper_err = JoobleScraper(
+            api_key="super-secret-token",
+            load_env=False,
+            session=session_err,
+        )
+        with self.assertRaises(ScraperError) as ctx:
+            scraper_err.fetch_jobs()
+        self.assertNotIn("super-secret-token", str(ctx.exception))
+
+    def test_indeed_de_scraper_skips_cleanly_without_jobspy_and_parses_dataframe(self) -> None:
+        # Case 1: python-jobspy not installed -> skips cleanly without error
+        scraper_missing = IndeedDEScraper()
+        with patch.object(scraper_missing, "_load_scrape_jobs", return_value=None):
+            with self.assertLogs("jobsearch.scraper.indeed_de", level="INFO") as logs:
+                jobs_missing = scraper_missing.fetch_jobs()
+        self.assertEqual(jobs_missing, [])
+        self.assertTrue(scraper_missing.skipped)
+        self.assertTrue(any("python-jobspy" in line for line in logs.output))
+
+        # Case 2: python-jobspy available -> calls scrape_jobs and maps DataFrame rows
+        sample_df = pd.DataFrame(
+            [
+                {
+                    "id": "ind-42",
+                    "title": "Senior Software Engineer (m/w/d)",
+                    "company": "NordicTech GmbH",
+                    "location": "Berlin, Deutschland",
+                    "is_remote": True,
+                    "job_url": "https://de.indeed.com/viewjob?jk=ind-42",
+                    "description": "<p>Deutschlandweit remote arbeiten.</p>",
+                    "job_type": "fulltime",
+                    "interval": "yearly",
+                    "min_amount": 75000.0,
+                    "max_amount": 92000.0,
+                    "currency": "EUR",
+                    "date_posted": date(2026, 11, 29),
+                }
+            ]
+        )
+        mock_scrape_jobs = MagicMock(return_value=sample_df)
+        profile = CandidateProfile(target_roles=["Backend Developer"], remote_only=True)
+
+        scraper_ok = IndeedDEScraper(profile=profile, scrape_fn=mock_scrape_jobs)
+        jobs_ok = scraper_ok.fetch_jobs()
+
+        mock_scrape_jobs.assert_called_once_with(
+            site_name=["indeed"],
+            search_term="Backend Developer",
+            location="Deutschland",
+            country_indeed="Germany",
+            is_remote=True,
+            results_wanted=25,
+        )
+        self.assertFalse(scraper_ok.skipped)
+        self.assertEqual(len(jobs_ok), 1)
+        self.assertEqual(jobs_ok[0].source, "indeed_de")
+        self.assertEqual(jobs_ok[0].salary_min, 75000.0)
+        self.assertEqual(jobs_ok[0].salary_currency, "EUR")
+        self.assertTrue(jobs_ok[0].is_remote)
 
     def test_adzuna_scraper_skips_cleanly_when_keys_missing(self) -> None:
         session = MagicMock()

@@ -20,6 +20,7 @@ from src.scraper.manager import ScraperManager, ScraperRunResult
 _SECRET_KEYS: tuple[str, ...] = (
     "ADZUNA_APP_ID",
     "ADZUNA_APP_KEY",
+    "JOOBLE_API_KEY",
     "LLM_PROVIDER",
     "OLLAMA_BASE_URL",
     "OLLAMA_MODEL",

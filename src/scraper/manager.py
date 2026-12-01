@@ -6,13 +6,15 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 import logging
 
-from src.config_loader import CandidateProfile, SUPPORTED_SOURCES
+from src.config_loader import CandidateProfile, DEFAULT_ENABLED_SOURCES
 from src.models import JobPosting
 from src.scraper.adzuna_scraper import AdzunaScraper
 from src.scraper.arbeitnow_scraper import ArbeitnowScraper
 from src.scraper.arbeitsagentur_scraper import ArbeitsagenturScraper
 from src.scraper.base_scraper import BaseScraper, ScraperError
+from src.scraper.indeed_de_scraper import IndeedDEScraper
 from src.scraper.jobicy_scraper import JobicyScraper
+from src.scraper.jooble_scraper import JoobleScraper
 from src.scraper.remoteok_scraper import RemoteOKScraper
 from src.scraper.remotive_scraper import RemotiveScraper
 from src.scraper.wwr_scraper import WWRScraper
@@ -29,6 +31,8 @@ SCRAPER_REGISTRY: dict[str, ScraperFactory] = {
     "remoteok": lambda _profile: RemoteOKScraper(),
     "arbeitsagentur": lambda profile: ArbeitsagenturScraper(profile=profile),
     "adzuna": lambda profile: AdzunaScraper(profile=profile),
+    "jooble": lambda profile: JoobleScraper(profile=profile),
+    "indeed_de": lambda profile: IndeedDEScraper(profile=profile),
 }
 
 
@@ -70,7 +74,7 @@ class ScraperManager:
             elif profile is not None:
                 source_names = list(profile.enabled_sources)
             else:
-                source_names = list(SUPPORTED_SOURCES)
+                source_names = list(DEFAULT_ENABLED_SOURCES)
 
             self.scrapers = self._build_scrapers(source_names)
 

@@ -17,13 +17,18 @@ CORE_TITLE_BONUS = 5.0
 SOFT_EXCLUDE_PENALTY = 10.0
 
 _REMOTE_POSITIVE_RE = re.compile(
-    r"\b(?:remote|homeoffice|home[\s-]office|telearbeit|mobiles\s+arbeiten|"
-    r"work\s+from\s+home|wfh|fully\s+remote|100%\s+remote)\b",
+    r"(?:100\s*%\s*(?:remote|home[\s-]?office)|"
+    r"\b(?:remote|homeoffice|home[\s-]office|telearbeit|heimarbeit|fernarbeit|"
+    r"ortsunabh(?:ä|ae)ngig(?:es?\s+arbeiten)?|"
+    r"deutschlandweit\s+remote|remote\s+deutschlandweit|bundesweit\s+remote|"
+    r"mobiles?\s+arbeiten|mobile\s+arbeit|"
+    r"work\s+from\s+home|wfh|fully\s+remote)\b)",
     re.IGNORECASE,
 )
 _REMOTE_NEGATIVE_RE = re.compile(
     r"\b(?:not\s+remote|no\s+remote|non[\s-]remote|on[\s-]site\s+only|"
-    r"onsite\s+only|keine?\s+homeoffice|kein\s+remote|präsenzpflicht)\b",
+    r"onsite\s+only|keine?\s+home[\s-]?office|kein\s+remote|"
+    r"keine?\s+telearbeit|kein\s+mobiles?\s+arbeiten|präsenzpflicht)\b",
     re.IGNORECASE,
 )
 _SINGLE_HIT_EXCLUDE_HINTS = (

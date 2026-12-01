@@ -101,23 +101,29 @@ class RuleScorerTests(unittest.TestCase):
         self.assertIn("Nicht remote", result.disqualification_reason or "")
 
     def test_remote_text_indicator_rescues_false_flag_unless_negated(self) -> None:
-        job_remote_text = _make_job(
-            title="Backend Developer",
-            is_remote=False,
-            description="Java and Spring Boot role. 100% Homeoffice möglich.",
+        german_remote_phrases = (
+            "Java und Spring Boot. 100% Homeoffice möglich.",
+            "Java Backend-Rolle mit ortsunabhängig flexiblem Arbeiten.",
+            "Java Entwickler – deutschlandweit remote im agilen Team.",
+            "Java und PostgreSQL mit modernem mobiles Arbeiten Konzept.",
         )
-        result_ok = self.scorer.score(job_remote_text)
-        self.assertFalse(result_ok.disqualified)
-        self.assertGreater(result_ok.score, 0.0)
+        for desc in german_remote_phrases:
+            with self.subTest(desc=desc):
+                job = _make_job(title="Backend Developer", is_remote=False, description=desc)
+                result = self.scorer.score(job)
+                self.assertFalse(result.disqualified, f"Expected remote rescue for: {desc}")
+                self.assertGreater(result.score, 0.0)
 
-        job_negated = _make_job(
-            title="Backend Developer",
-            is_remote=False,
-            description="Java role. Not remote, office attendance required.",
+        negated_phrases = (
+            "Java role. Not remote, office attendance required.",
+            "Java Entwickler, kein Homeoffice, Präsenzpflicht vor Ort.",
         )
-        result_bad = self.scorer.score(job_negated)
-        self.assertTrue(result_bad.disqualified)
-        self.assertEqual(result_bad.score, 0.0)
+        for desc in negated_phrases:
+            with self.subTest(negated=desc):
+                job = _make_job(title="Backend Developer", is_remote=False, description=desc)
+                result = self.scorer.score(job)
+                self.assertTrue(result.disqualified)
+                self.assertEqual(result.score, 0.0)
 
     def test_disqualifies_on_exclude_keywords_in_title_or_strongly_in_description(self) -> None:
         # Excluded keyword in title

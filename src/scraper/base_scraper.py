@@ -220,6 +220,45 @@ class BaseScraper(ABC):
                 f"[{self.source_name}] Failed to decode JSON response from {url}: {exc}"
             ) from exc
 
+    def _post_json(
+        self,
+        url: str,
+        *,
+        json_body: dict[str, Any],
+        headers: dict[str, str] | None = None,
+        safe_url_for_logs: str | None = None,
+    ) -> Any:
+        """Send an HTTP POST JSON request with timeout, User-Agent, and safe error logging."""
+        log_url = safe_url_for_logs or url
+        try:
+            response = self.session.post(
+                url,
+                json=json_body,
+                headers=self._build_headers(headers),
+                timeout=self.timeout,
+            )
+            response.raise_for_status()
+        except requests.Timeout as exc:
+            raise ScraperError(
+                f"[{self.source_name}] POST request timed out after {self.timeout}s: {log_url}"
+            ) from exc
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else "unknown"
+            raise ScraperError(
+                f"[{self.source_name}] HTTP {status} error for {log_url}"
+            ) from exc
+        except requests.RequestException as exc:
+            raise ScraperError(
+                f"[{self.source_name}] Network error while posting to {log_url}: {exc}"
+            ) from exc
+
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise ScraperError(
+                f"[{self.source_name}] Failed to decode JSON response from {log_url}: {exc}"
+            ) from exc
+
     def _get_text(
         self,
         url: str,

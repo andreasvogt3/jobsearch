@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PROFILE_PATH = PROJECT_ROOT / "config" / "profile.yaml"
 
-SUPPORTED_SOURCES: tuple[str, ...] = (
+DEFAULT_ENABLED_SOURCES: tuple[str, ...] = (
     "remotive",
     "arbeitnow",
     "wwr",
@@ -19,6 +19,12 @@ SUPPORTED_SOURCES: tuple[str, ...] = (
     "remoteok",
     "arbeitsagentur",
     "adzuna",
+    "jooble",
+)
+
+SUPPORTED_SOURCES: tuple[str, ...] = (
+    *DEFAULT_ENABLED_SOURCES,
+    "indeed_de",
 )
 
 
@@ -58,7 +64,7 @@ class CandidateProfile(BaseModel):
         description="Minimum rule-based score required before running optional LLM scoring",
     )
     enabled_sources: list[str] = Field(
-        default_factory=lambda: list(SUPPORTED_SOURCES),
+        default_factory=lambda: list(DEFAULT_ENABLED_SOURCES),
         description="Enabled job board scraper identifiers",
     )
 

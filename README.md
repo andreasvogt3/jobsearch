@@ -10,8 +10,8 @@ Deine Zielrollen, Skills und Ausschlusskriterien pflegst du in einer einfachen Y
 
 ## Was das Tool kann
 
-- **7 Job-Quellen an einem Ort**: Ruft Stellenanzeigen über APIs und RSS-Feeds ab, bereinigt HTML-Beschreibungen und verhindert Duplikate automatisch in einer lokalen SQLite-Datenbank (`data/jobs.db`).
-- **Zweiphasiges Scoring**: Filtert unpassende Stellen über Hard-Filter aus, berechnet einen deterministischen Match-Score (0–100) und bewertet die Top-Kandidaten optional semantisch per LLM (lokal mit Ollama oder in der Cloud mit Gemini).
+- **9 Job-Quellen (inkl. DACH-Fokus)**: Ruft Stellenanzeigen über APIs und RSS-Feeds ab, lädt vollständige Beschreibungen nach, bereinigt HTML und verhindert Duplikate automatisch in einer lokalen SQLite-Datenbank (`data/jobs.db`).
+- **Zweiphasiges Scoring**: Filtert unpassende Stellen über Hard-Filter aus (inkl. deutscher & englischer Remote-Begriffe), berechnet einen deterministischen Match-Score (0–100) und bewertet die Top-Kandidaten optional semantisch per LLM (lokal mit Ollama oder in der Cloud mit Gemini).
 - **Aufgeräumtes Master-Detail-Cockpit**: Dark-Slate-Weboberfläche (Streamlit) mit Sofort-Filtern, Detail-Dossier neben der Liste, Bewerbungs-Status-Tracking (`Neu`, `Gemerkt`, `Beworben`, `Ausgeschlossen`), Skill- & Plattform-Charts sowie CSV-/JSON-Export.
 - **Sofort anpassbares Suchprofil**: Alle Kriterien lassen sich über `config/profile.yaml`, den Live-Editor in der Sidebar oder per Datei-Upload austauschen und direkt neu bewerten.
 
@@ -39,14 +39,15 @@ Beim ersten Start mit leerer Datenbank ruft die App automatisch aktuelle Stellen
 ## Deployment auf der Streamlit Community Cloud
 
 1. Repository auf [Streamlit Community Cloud](https://share.streamlit.io/) verbinden (`Branch: main`, **Main file path**: `app.py`).
-2. Optional unter **App settings → Secrets** Zugangsdaten hinterlegen, um Cloud-LLM-Scoring (Gemini) oder Adzuna zu aktivieren:
+2. Optional unter **App settings → Secrets** Zugangsdaten hinterlegen, um Cloud-LLM-Scoring (Gemini), Jooble DE oder Adzuna zu aktivieren:
 
 ```toml
 LLM_PROVIDER = "gemini"
 GEMINI_API_KEY = "dein-gemini-api-key"
 GEMINI_MODEL = "gemini-2.5-flash"
 
-# Optional für zusätzliche deutsche Stellen über Adzuna:
+# Optionale DACH-Job-APIs:
+JOOBLE_API_KEY = ""
 ADZUNA_APP_ID = ""
 ADZUNA_APP_KEY = ""
 ```
@@ -95,6 +96,8 @@ enabled_sources:
   - "remoteok"
   - "arbeitsagentur"
   - "adzuna"
+  - "jooble"
+  # - "indeed_de"  # Optional für lokalen Betrieb (benötigt `pip install python-jobspy`)
 ```
 
 ### Optionale Umgebungsvariablen (`.env`)
@@ -106,7 +109,8 @@ cp .env.example .env
 ```
 
 - **LLM-Scoring**: `LLM_PROVIDER` (`ollama` | `gemini` | `none`), `OLLAMA_BASE_URL` (Standard `http://localhost:11434`), `OLLAMA_MODEL` (z. B. `gemma4`, `qwen3.6`), `GEMINI_API_KEY`, `GEMINI_MODEL` (Standard `gemini-2.5-flash`). Ist kein LLM erreichbar oder kein Key gesetzt, fällt die Pipeline automatisch und ohne Abbruch auf den Rule-Score zurück.
-- **Adzuna**: `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` (ohne Keys wird Adzuna sauber übersprungen).
+- **Jooble DE**: `JOOBLE_API_KEY` (kostenloser Key unter `de.jooble.org/api/about`; ohne Key wird Jooble sauber übersprungen).
+- **Adzuna DE**: `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` (ohne Keys wird Adzuna sauber übersprungen).
 
 ---
 
@@ -119,8 +123,10 @@ cp .env.example .env
 | `wwr` | RSS-Feeds | Nein | We Work Remotely (Back-End- & Full-Stack-Feeds) |
 | `jobicy` | JSON-API v2 | Nein | Geo-Einschränkungen, Tags & Gehaltsspannen |
 | `remoteok` | JSON-Feed | Nein | Remote-Stellen inkl. normalisierter Gehälter |
-| `arbeitsagentur` | REST-API | Öffentlicher Key | Bundesagentur für Arbeit mit Suchbegriffen aus `profile.yaml` |
+| `arbeitsagentur` | REST-API v6 | Öffentlicher Key | Bundesagentur für Arbeit (`berufsfeld=Informatik`, letzte 14 Tage) inkl. Detailabruf für volle Beschreibung & externe URL |
+| `jooble` | POST-API | Ja (optional) | Jooble DE (`de.jooble.org`) mit Suchbegriffen aus `profile.yaml` |
 | `adzuna` | JSON-API | Ja (optional) | Zusätzliche Stellen für DE über `.env` / Secrets |
+| `indeed_de` | `python-jobspy` | Nein (lokal) | Standardmäßig deaktiviert (Cloud-Schutz); lokal optional über `pip install python-jobspy` aktivierbar |
 
 ---
 
@@ -166,7 +172,7 @@ jobsearch/
 │   ├── config_loader.py       # YAML-Loader/-Saver & Pydantic-Schema
 │   ├── database.py            # SQLAlchemy/SQLite-Layer inkl. Auto-Migration
 │   ├── models.py              # JobPosting & ScoredJob
-│   ├── scraper/               # BaseScraper, ScraperManager & 7 Quellen
+│   ├── scraper/               # BaseScraper, ScraperManager & 9 Quellen
 │   ├── scoring/               # RuleScorer, LLMScorer & ScoringPipeline
 │   └── ui/                    # Sidebar, Master-Detail-Dashboard, Filter & State
 ├── tests/                     # Unit- & Streamlit-AppTest-Suite

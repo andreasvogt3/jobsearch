@@ -48,3 +48,5 @@ enabled_sources:
   - "remoteok"
   - "arbeitsagentur"
   - "adzuna"
+  - "jooble"
+  # - "indeed_de"  # Optional für lokalen Betrieb (benötigt `pip install python-jobspy`)
