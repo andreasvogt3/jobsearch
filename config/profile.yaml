@@ -35,3 +35,13 @@ exclude_keywords:
 
 # Nur Remote-Stellen berücksichtigen
 remote_only: true
+
+# Aktivierte Job-Quellen (nicht benötigte Quellen einfach entfernen oder auskommentieren)
+enabled_sources:
+  - "remotive"
+  - "arbeitnow"
+  - "wwr"
+  - "jobicy"
+  - "remoteok"
+  - "arbeitsagentur"
+  - "adzuna"

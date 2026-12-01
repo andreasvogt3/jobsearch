@@ -2,21 +2,22 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
-import requests
 from pydantic import ValidationError
+import requests
 
-from src.models import JobListing
-from src.scraper.base import BaseScraper, clean_html
-
-logger = logging.getLogger(__name__)
+from src.models import JobPosting
+from src.scraper.base_scraper import (
+    BaseScraper,
+    DEFAULT_TIMEOUT_SECONDS,
+    DEFAULT_USER_AGENT,
+    ScraperError,
+    parse_salary_text,
+)
 
 REMOTIVE_API_URL = "https://remotive.com/api/remote-jobs"
 DEFAULT_CATEGORY = "software-dev"
-DEFAULT_TIMEOUT_SECONDS = 15
-DEFAULT_USER_AGENT = "jobsearch-bot/0.1 (+https://github.com/andreasvogt3/jobsearch)"
 
 
 class RemotiveScraper(BaseScraper):
@@ -29,60 +30,56 @@ class RemotiveScraper(BaseScraper):
         category: str = DEFAULT_CATEGORY,
         limit: int | None = None,
         timeout: int = DEFAULT_TIMEOUT_SECONDS,
+        user_agent: str = DEFAULT_USER_AGENT,
         session: requests.Session | None = None,
     ) -> None:
+        super().__init__(timeout=timeout, user_agent=user_agent, session=session)
         self.category = category
         self.limit = limit
-        self.timeout = timeout
-        self._session = session or requests.Session()
 
-    def fetch_jobs(self) -> list[JobListing]:
-        """Request current jobs from Remotive and return validated JobListing objects."""
+    def fetch_jobs(self) -> list[JobPosting]:
+        """Request current jobs from Remotive and return validated JobPosting objects."""
         params: dict[str, Any] = {"category": self.category}
         if self.limit is not None:
             params["limit"] = self.limit
 
-        response = self._session.get(
-            REMOTIVE_API_URL,
-            params=params,
-            headers={"User-Agent": DEFAULT_USER_AGENT},
-            timeout=self.timeout,
-        )
-        response.raise_for_status()
+        payload = self._get_json(REMOTIVE_API_URL, params=params)
+        if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
+            raise ScraperError(
+                f"[{self.source_name}] Unexpected Remotive API payload: missing 'jobs' list"
+            )
 
-        payload = response.json()
-        raw_jobs = payload.get("jobs")
-        if not isinstance(raw_jobs, list):
-            raise ValueError("Unexpected Remotive API response format: missing 'jobs' list")
-
-        listings: list[JobListing] = []
-        for raw_job in raw_jobs:
+        postings: list[JobPosting] = []
+        for raw_job in payload["jobs"]:
             if not isinstance(raw_job, dict):
                 continue
-            listing = self._parse_job(raw_job)
-            if listing is not None:
-                listings.append(listing)
+            posting = self._parse_job(raw_job)
+            if posting is not None:
+                postings.append(posting)
 
-        return listings
+        return postings
 
-    def _parse_job(self, raw_job: dict[str, Any]) -> JobListing | None:
-        """Transform a single Remotive API payload entry into a JobListing."""
+    def _parse_job(self, raw_job: dict[str, Any]) -> JobPosting | None:
+        """Transform a single Remotive API payload entry into a JobPosting."""
+        salary_min, salary_max, salary_currency = parse_salary_text(raw_job.get("salary"))
         try:
-            return JobListing(
+            return JobPosting(
+                source=self.source_name,
+                external_id=raw_job.get("id"),
                 title=raw_job.get("title", ""),
                 company=raw_job.get("company_name", ""),
-                url=raw_job.get("url", ""),
-                description=clean_html(raw_job.get("description")),
-                tags=raw_job.get("tags") or [],
-                published_at=raw_job.get("publication_date"),
-                source=self.source_name,
                 location=raw_job.get("candidate_required_location"),
-                salary=raw_job.get("salary"),
-                category=raw_job.get("category"),
-                job_type=raw_job.get("job_type"),
+                is_remote=True,
+                url=raw_job.get("url", ""),
+                description=self.clean_html(raw_job.get("description")),
+                tags=raw_job.get("tags") or [],
+                salary_min=salary_min,
+                salary_max=salary_max,
+                salary_currency=salary_currency,
+                published_at=raw_job.get("publication_date"),
             )
         except ValidationError as exc:
-            logger.warning(
+            self.logger.warning(
                 "Skipping invalid Remotive job entry (id=%s): %s",
                 raw_job.get("id"),
                 exc,

@@ -11,9 +11,19 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PROFILE_PATH = PROJECT_ROOT / "config" / "profile.yaml"
 
+SUPPORTED_SOURCES: tuple[str, ...] = (
+    "remotive",
+    "arbeitnow",
+    "wwr",
+    "jobicy",
+    "remoteok",
+    "arbeitsagentur",
+    "adzuna",
+)
+
 
 class CandidateProfile(BaseModel):
-    """Configurable applicant profile used to filter and score job listings."""
+    """Configurable applicant profile used to filter, scrape, and score job postings."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -41,6 +51,10 @@ class CandidateProfile(BaseModel):
         default=True,
         description="Restrict search results to remote positions only",
     )
+    enabled_sources: list[str] = Field(
+        default_factory=lambda: list(SUPPORTED_SOURCES),
+        description="Enabled job board scraper identifiers",
+    )
 
     @field_validator(
         "target_roles",
@@ -62,7 +76,9 @@ class CandidateProfile(BaseModel):
         seen: set[str] = set()
         for item in value:
             if not isinstance(item, str):
-                raise TypeError(f"Expected string entries in profile list, got {type(item).__name__}")
+                raise TypeError(
+                    f"Expected string entries in profile list, got {type(item).__name__}"
+                )
             normalized = item.strip()
             if not normalized:
                 continue
@@ -70,6 +86,36 @@ class CandidateProfile(BaseModel):
             if key not in seen:
                 seen.add(key)
                 cleaned.append(normalized)
+        return cleaned
+
+    @field_validator("enabled_sources", mode="before")
+    @classmethod
+    def normalize_enabled_sources(cls, value: Any) -> list[str]:
+        """Normalize and validate enabled scraper identifiers."""
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise TypeError("enabled_sources must be a YAML list of source identifiers")
+
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        supported = set(SUPPORTED_SOURCES)
+        for item in value:
+            if not isinstance(item, str):
+                raise TypeError(
+                    f"Expected string entries in enabled_sources, got {type(item).__name__}"
+                )
+            source_name = item.strip().lower()
+            if not source_name:
+                continue
+            if source_name not in supported:
+                valid_list = ", ".join(SUPPORTED_SOURCES)
+                raise ValueError(
+                    f"Unknown job source '{source_name}'. Supported sources: {valid_list}"
+                )
+            if source_name not in seen:
+                seen.add(source_name)
+                cleaned.append(source_name)
         return cleaned
 
 
