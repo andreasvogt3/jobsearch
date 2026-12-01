@@ -1,0 +1,37 @@
+# Austauschbare Bewerberprofil-Konfiguration für jobsearch
+# Diese Datei kann beliebig angepasst oder durch eine andere Profil-YAML ersetzt werden.
+
+# Gewünschte Zielrollen
+target_roles:
+  - "Java Full Stack Developer"
+  - "Backend Developer"
+
+# Zwingend erforderliche Kernkompetenzen (K.-o.-Kriterien)
+must_have_skills:
+  - "Java"
+
+# Hoch gewichtete Haupt-Skills für das Scoring
+core_skills:
+  - "Quarkus"
+  - "Spring Boot"
+  - "Java EE"
+  - "Apache Kafka"
+  - "PostgreSQL"
+
+# Zusätzliche vorteilhafte Skills (niedriger gewichtet)
+nice_to_have_skills:
+  - "Docker"
+  - "REST"
+  - "JUnit"
+  - "Selenium"
+  - "Python"
+  - "Oracle"
+
+# Ausschlusskriterien (Stellen mit diesen Begriffen werden abgewertet bzw. ausgeschlossen)
+exclude_keywords:
+  - "Angular"
+  - "Senior Architect"
+  - "On-site only"
+
+# Nur Remote-Stellen berücksichtigen
+remote_only: true
